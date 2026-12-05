@@ -22,14 +22,14 @@
     "threadTags": [".tagItem"]
   },
   "fields": {
-    "developer": "Developer:?\\s*(?<value>.+)",
-    "version": "Version:?\\s*(?<value>[\\w.]+)",
-    "engine": "Engine:?\\s*(?<value>.+)",
-    "status": "Status:?\\s*(?<value>.+)",
-    "language": "Language:?\\s*(?<value>.+)",
-    "genre": "Genre:?\\s*(?<value>.+)",
-    "installation": "Installation:?\\s*(?<value>.+)",
-    "releaseDate": "Release Date:?\\s*(?<value>.+)"
+    "developer": "^\\s*Developer\\s*:\\s*(?<value>.+)",
+    "version": "^\\s*Version\\s*:\\s*(?<value>[\\w.]+)",
+    "engine": "^\\s*Engine\\s*:\\s*(?<value>.+)",
+    "status": "^\\s*Status\\s*:\\s*(?<value>.+)",
+    "language": "^\\s*Language\\s*:\\s*(?<value>.+)",
+    "genre": "^\\s*Genre\\s*:\\s*(?<value>.+)",
+    "installation": "^\\s*Installation\\s*:\\s*(?<value>.+)",
+    "releaseDate": "^\\s*Release Date\\s*:\\s*(?<value>.+)"
   },
   "versionPatterns": [
     "\\[(?<v>Final)\\]",

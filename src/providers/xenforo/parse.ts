@@ -39,6 +39,10 @@ export function engineFromText(text: string): string | null {
   return engineKeyword(bracket) ?? engineKeyword(text);
 }
 
+export function normalizeEngine(value: string | undefined): string | null {
+  return value ? engineKeyword(value) : null;
+}
+
 function extractTitle(doc: Doc, profile: XenForoProfile): { title: string; prefix: string; raw: string } {
   const titleEl = selectFirst(doc, profile.selectors.title);
   let prefix = '';
@@ -191,7 +195,7 @@ export function parseThread(html: string, profile: XenForoProfile, url: string):
   const description = descriptionSelector ? cleanHtml(doc, descriptionSelector, url) : { html: '', text: '' };
   const meta = parseThreadMeta(html, profile);
   const version = parseVersion(title, text, profile);
-  const engine = fields.engine ?? engineFromText(`${prefix} ${raw} ${title}`) ?? null;
+  const engine = normalizeEngine(fields.engine) ?? engineFromText(`${prefix} ${raw} ${title}`);
 
   return {
     source: profile.id,

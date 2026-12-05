@@ -6,6 +6,7 @@ import {
   extractFileCandidates, parseAccountName, parseListing,
   parseProfile, parseThread, parseThreadMeta, parseVersion,
 } from '../src/providers/xenforo';
+import { normalizeEngine } from '../src/providers/xenforo/parse';
 import { createF95Provider } from '../src/providers/f95';
 import profileJson from '../profiles/f95zone.json';
 import { fakeServices, type Responder } from './fakes';
@@ -99,6 +100,36 @@ describe('parseThread', () => {
     const fallback = parseThread(html, profile, 'https://f95zone.to/threads/space.5/');
     expect(fallback.title).toBe('Space Game');
     expect(fallback.engine).toBe('Unity');
+  });
+
+  const threadWithBody = (title: string, body: string): string => `<html><body>
+      <h1 class="p-title-value">${title}</h1>
+      <article class="message"><div class="message-body"><div class="bbWrapper">${body}</div></div></article>
+    </body></html>`;
+
+  test('ignores prose that mentions an engine', () => {
+    const prose = threadWithBody(
+      'Space Game',
+      '<p>Developer: Someone</p><p>Shipped in 2026, now the engine is the same.</p><p>4. It\'s a pun based on the engine</p>',
+    );
+    expect(parseThread(prose, profile, 'https://f95zone.to/threads/space.5/').engine).toBeNull();
+    const titled = threadWithBody('[Unity] Space Game', '<p>4. It\'s a pun based on the engine</p>');
+    expect(parseThread(titled, profile, 'https://f95zone.to/threads/space.5/').engine).toBe('Unity');
+  });
+
+  test('reads a labelled engine line as a canonical name', () => {
+    const labelled = threadWithBody('Space Game', '<p>Engine: RPGM</p>');
+    expect(parseThread(labelled, profile, 'https://f95zone.to/threads/space.5/').engine).toBe('RPG Maker');
+    expect(parseThread(threadHtml, profile, threadUrl).engine).toBe("Ren'Py");
+  });
+
+  test('normalizeEngine maps raw values to canonical names or null', () => {
+    expect(normalizeEngine("Ren'Py 8.1")).toBe("Ren'Py");
+    expect(normalizeEngine('Unreal Engine 5')).toBe('Unreal Engine');
+    expect(normalizeEngine('the engine is the same')).toBeNull();
+    expect(normalizeEngine('Custom')).toBeNull();
+    expect(normalizeEngine('')).toBeNull();
+    expect(normalizeEngine(undefined)).toBeNull();
   });
 
   test('version parsing strips v and brackets', () => {
