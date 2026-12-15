@@ -47,6 +47,7 @@ export interface XenForoProviderOptions {
 }
 
 const MAX_CACHE = 50;
+const TEXT_SEARCH_LIMIT = 50;
 const parsedCache = new Map<string, FileCandidate[]>();
 /** the HTTP cache only keeps validators; keep the last parsed page so a 304 does not need a second request */
 const dtoCache = new Map<string, { dto: GameDTO; at: number }>();
@@ -242,7 +243,17 @@ export function createXenForoProvider(
     return dto;
   }
 
+  async function searchByText(query: string): Promise<GameDTO[]> {
+    const ref = parseRef(query) ?? parseRef(`https://${query}`);
+    if (ref?.kind === 'game') return [await fetchGame(ref)];
+    const plan = planBrowse({ source: sourceId, query, limit: TEXT_SEARCH_LIMIT });
+    const matched = filterIndexRows(services.sitemapCache.rows(sourceId), plan);
+    return indexGames(matched.slice(0, TEXT_SEARCH_LIMIT), profile, sourceId);
+  }
+
   async function fetchList(opts: { url?: string; query?: string; page?: number }): Promise<GameDTO[]> {
+    const query = opts.query?.trim() ?? '';
+    if (!opts.url && query) return searchByText(query);
     const target = new URL(opts.url ?? `${base}${profile.listing.path}`, `${base}/`);
     if (opts.page && opts.page > 1) target.searchParams.set(profile.listing.pageParam, String(opts.page));
     const res = await services.http.request(target.toString(), { headers: await cookieHeaders() });

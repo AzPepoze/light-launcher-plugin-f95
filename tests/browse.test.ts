@@ -53,6 +53,23 @@ describe('source.browse', () => {
     );
   });
 
+  test('fetchList with a text query searches the thread index, not the latest listing', async () => {
+    const { fake, provider: source } = provider({ sitemap: indexRows });
+
+    const games = await source.fetchList({ query: 'pixel' });
+
+    expect(games.map((game) => game.sourceId)).toEqual(['222']);
+    expect(fake.calls.length).toBe(0);
+  });
+
+  test('fetchList with a bare thread link returns only that thread', async () => {
+    const { fake, provider: source } = provider({ sitemap: indexRows });
+
+    await source.fetchList({ query: 'f95zone.to/threads/some-game-v1-5-1.323441/' });
+
+    expect(fake.calls.map((call) => call.url)).toEqual(['https://f95zone.to/threads/323441/']);
+  });
+
   test('searches titles in the thread index and reports the total', async () => {
     const { provider: source } = provider({ sitemap: indexRows });
 
