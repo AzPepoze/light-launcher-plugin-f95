@@ -60,5 +60,23 @@
     "secrets": true,
     "browser": true,
     "exec": false
+  },
+  "guide": {
+    "intro": "Finds F95 Zone games, checks them for updates, and downloads them from file hosts like Pixeldrain.",
+    "steps": [
+      {"title": "Sign in to F95 Zone", "body": "Open the Account tab and follow the steps there. Most downloads and update checks need you to be signed in."},
+      {"title": "Pick where games go", "body": "In Settings, under Downloads, choose the folder and whether each game gets its own folder."},
+      {"title": "Choose your file hosts", "body": "In Settings, add the hosts you like (for example pixeldrain) in the order you want them tried."},
+      {"title": "Add a game", "body": "Search for a game in the launcher, or paste an F95 Zone thread link. The launcher lists the download links for you."}
+    ],
+    "account": {
+      "steps": [
+        {"title": "Log in on the website", "body": "Open f95zone.to in your normal browser and log in to your account.", "link": "https://f95zone.to/login/"},
+        {"title": "Open the developer tools", "body": "Press F12. Open the Network tab, then reload the page (F5)."},
+        {"title": "Copy the Cookie value", "body": "Click the first request named f95zone.to. Under Request Headers, find Cookie and copy its whole value."},
+        {"title": "Paste it here", "body": "Paste the value in the box below and press Save."},
+        {"title": "Check the status", "body": "The status should change to Signed in. If it later says Expired, do these steps again. Never share this value: anyone who has it is logged in as you."}
+      ]
+    }
   }
 }

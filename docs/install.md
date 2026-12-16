@@ -24,11 +24,13 @@ f95/
 
 ## Sign in
 
-The plugin needs your session cookie from F95 Zone.
+The plugin needs your session cookie from F95 Zone. The plugin checks it and saves it in the launcher's secret store.
 
-1. Log in to F95 Zone in your browser.
-2. Open the developer tools and copy the `Cookie` request header.
-3. Give the header to the launcher. The launcher passes it to the plugin, which checks it and saves it in the launcher's secret store.
+1. Open [f95zone.to/login](https://f95zone.to/login/) in your normal browser and log in to your account.
+2. Press **F12** to open the developer tools. Open the **Network** tab, then reload the page (**F5**).
+3. Click the first request named `f95zone.to`. Under **Request Headers**, find **Cookie** and copy its whole value.
+4. Paste the value in the box in the plugin's **Account** tab and press **Save**.
+5. Check the status. It should change to **Signed in**. If it later says **Expired**, do these steps again. Never share this value: anyone who has it is logged in as you.
 
 > [!WARNING]
 > The cookie gives full access to your account. Do not share it. Sign out of F95 Zone to end the session.

@@ -8,6 +8,7 @@
       "type": "array",
       "title": "Preferred file hosts",
       "description": "File hosts to list first, in this order. Hosts not listed keep the thread's order. Empty keeps the thread's order for all links.",
+      "x-ll-help": "Put the file hosts you like most at the top of the list, in the order you want them shown. Hosts you leave out keep the order from the forum thread. An empty list keeps that order for every link.",
       "items": {
         "type": "string",
         "enum": ["pixeldrain", "mediafire", "workupload", "datanodes", "krakenfiles", "buzzheavier", "mixdrop", "mega"]
@@ -20,6 +21,7 @@
       "type": "string",
       "title": "Preferred platform",
       "description": "Show only links for this platform. Use any to show all links. Links with an unknown platform are always shown.",
+      "x-ll-help": "Choose windows, linux or mac to hide the download links for other systems. Choose any to show every link. Links whose platform is not known are always shown, so this filter never hides them.",
       "enum": ["any", "windows", "linux", "mac"],
       "default": "any",
       "x-ll-group": "Downloads"
@@ -43,6 +45,7 @@
       "type": "boolean",
       "title": "Unpack the archive after download",
       "description": "Unpack the downloaded archive into the games folder.",
+      "x-ll-help": "When this is on, the launcher unpacks the archive after the download finishes. Turn on Delete the archive after install if you do not want to keep the archive file.",
       "default": false,
       "x-ll-group": "Downloads"
     },
@@ -58,6 +61,7 @@
       "type": "number",
       "title": "Update check interval (hours)",
       "description": "The least time between update checks of the same game. 0 checks every time. Inside the interval the plugin does not contact F95 Zone and reports no update. The timer starts again when the plugin restarts.",
+      "x-ll-help": "This sets the least time between two update checks of the same game. Inside that time the plugin does not contact F95 Zone and reports no update. The timer is kept in memory, so it starts again after a restart. Set 0 to check every time.",
       "minimum": 0,
       "maximum": 720,
       "default": 0,
@@ -67,6 +71,7 @@
       "type": "integer",
       "title": "Delay between requests (ms)",
       "description": "Extra wait between two requests to any site. The launcher itself spaces requests to one site by 250 ms. Use a higher value to be gentler with sites.",
+      "x-ll-help": "This adds a pause between two requests to any site, on top of the 250 ms the launcher already waits. Raise it if you want to be gentler with F95 Zone and file hosts. Keep it at 0 for no extra pause.",
       "minimum": 0,
       "maximum": 10000,
       "default": 0,
@@ -84,6 +89,7 @@
       "type": "boolean",
       "title": "Browser assist",
       "description": "Open a browser to capture the links behind forum download buttons. When off, those downloads fail with a message.",
+      "x-ll-help": "Some download buttons need a click on the forum page first. With this on, the plugin opens a browser window so you can finish that step, and the launcher catches the file link. With it off, those downloads stop with a message.",
       "default": true,
       "x-ll-group": "Browser"
     },
