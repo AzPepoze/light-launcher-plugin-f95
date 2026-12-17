@@ -182,6 +182,14 @@ export function parseThreadMeta(html: string, profile: XenForoProfile): { edited
   return { editedAt: isoDateTime(raw), title: extractTitle(doc, profile).title };
 }
 
+function removeLoginWall(doc: Doc, selector: string, profile: XenForoProfile): void {
+  const wall = profile.auth.loginWall;
+  if (!wall) return;
+  const holdsWall = (node: El): boolean => node.text().replace(WS, ' ').includes(wall);
+  const walled = doc(selector).find('*').filter((_, node) => holdsWall(doc(node)));
+  walled.filter((_, node) => !doc(node).find('*').toArray().some((child) => holdsWall(doc(child)))).remove();
+}
+
 export function parseThread(html: string, profile: XenForoProfile, url: string): GameDTO {
   const doc = load(html);
   const { title, prefix, raw } = extractTitle(doc, profile);
@@ -192,6 +200,7 @@ export function parseThread(html: string, profile: XenForoProfile, url: string):
   const id = threadIdFromUrl(url, profile);
   const shots = postImages(doc, profile, url);
   const descriptionSelector = profileBodySelector(doc, profile);
+  if (descriptionSelector) removeLoginWall(doc, descriptionSelector, profile);
   const description = descriptionSelector ? cleanHtml(doc, descriptionSelector, url) : { html: '', text: '' };
   const meta = parseThreadMeta(html, profile);
   const version = parseVersion(title, text, profile);
@@ -457,4 +466,11 @@ export function extractFileCandidates(html: string, profile: XenForoProfile, url
     });
   }
   return out;
+}
+
+export function hidesLinksFromGuests(html: string, profile: XenForoProfile): boolean {
+  const wall = profile.auth.loginWall;
+  if (!wall) return false;
+  const bodyText = profileBody(load(html), profile).text().replace(WS, ' ');
+  return bodyText.includes(wall);
 }

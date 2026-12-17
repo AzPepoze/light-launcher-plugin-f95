@@ -130,7 +130,7 @@ describe('source.browse', () => {
       query: 'pixel',
       limit: 1,
       cursor: first.nextCursor,
-    }, {})).rejects.toMatchObject({ code: ErrorCode.InvalidCursor, message: 'invalid_cursor' });
+    }, {})).rejects.toMatchObject({ code: ErrorCode.InvalidCursor, message: 'invalid_cursor', data: { reason: 'invalid_cursor' } });
   });
 
   test('rejects a cursor that is not one of ours', async () => {

@@ -1,4 +1,4 @@
-import type { SyncStatus } from '@light-launcher/plugin-sdk/types';
+import { SourceError, type SyncStatus } from '@light-launcher/plugin-sdk/types';
 import { titleFromSlug } from '@light-launcher/plugin-sdk/helpers';
 import type { HostServices, SitemapRow } from '../host';
 
@@ -47,7 +47,7 @@ export async function syncThreadIndex(
     const headers = await sitemapHeaders(services);
     const index = await services.http.request(`${BASE}/sitemap.xml`, { headers, timeoutMs: 30_000 });
     const maps = [...index.text.matchAll(/<loc>([^<]*sitemap-\d+\.xml)<\/loc>/g)].map((m) => m[1]);
-    if (!maps.length) throw new Error('sitemap index had no child maps');
+    if (!maps.length) throw new SourceError({ reason: 'remote_error', message: 'The F95 sitemap index had no child maps.', action: 'retry' });
 
     const rows: SitemapRow[] = [];
     for (const map of maps) {

@@ -39,19 +39,33 @@ export function mergeHeaders(
   };
 }
 
+/** True when the URL is on the forum, the only host the saved login cookie may reach. */
+export function isForumUrl(url: string, forumHost = 'f95zone.to'): boolean {
+  const host = hostOf(url);
+  return host === forumHost || host.endsWith(`.${forumHost}`);
+}
+
 /** Headers safe to send to this URL: the forum session never leaves the forum. */
 export function headersForHost(
   url: string,
   headers: Record<string, string>,
   forumHost = 'f95zone.to',
 ): Record<string, string> {
-  const host = hostOf(url);
-  const onForum = host === forumHost || host.endsWith(`.${forumHost}`);
-  if (onForum) return mergeHeaders(url, headers);
+  if (isForumUrl(url, forumHost)) return mergeHeaders(url, headers);
   const out = { ...headers };
   delete out.Cookie;
   delete out.Referer;
   return mergeHeaders(url, out);
+}
+
+/**
+ * Headers the browser captured for a download URL belong to that host, so they are kept as-is.
+ * The host's Referer default is added only when the capture gave none.
+ */
+export function capturedHeaders(url: string, captured: Record<string, string>): Record<string, string> {
+  const hasReferer = Object.keys(captured).some((name) => name.toLowerCase() === 'referer');
+  if (hasReferer) return { ...captured };
+  return { ...defaultHeaders(url), ...captured };
 }
 
 /** Headers safe to send to a resolved download URL. */

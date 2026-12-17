@@ -7,7 +7,7 @@ export interface XenForoProfile {
   label: string;
   baseUrl: string;
   engine: 'xenforo';
-  auth: { checkPath: string; loginPath: string; userSelector: string | string[] };
+  auth: { checkPath: string; loginPath: string; loginWall?: string; rememberCookie?: string; userSelector: string | string[] };
   /** regex source; capture group 1 = thread id */
   threadUrl: string;
   selectors: {
@@ -151,6 +151,12 @@ export function parseProfile(raw: unknown, file: string): XenForoProfile {
   }
   if (!isPlain(raw.auth)) throw new Error(`invalid xenforo profile ${file}: missing "auth"`);
   for (const key of ['checkPath', 'loginPath']) requireString(raw.auth, key, `auth in ${file}`);
+  if (raw.auth.loginWall !== undefined && typeof raw.auth.loginWall !== 'string') {
+    throw new Error(`invalid xenforo profile ${file}: auth.loginWall must be a string`);
+  }
+  if (raw.auth.rememberCookie !== undefined && typeof raw.auth.rememberCookie !== 'string') {
+    throw new Error(`invalid xenforo profile ${file}: auth.rememberCookie must be a string`);
+  }
   const userSelector = raw.auth.userSelector;
   const selectorOk = typeof userSelector === 'string'
     ? Boolean(userSelector.trim())

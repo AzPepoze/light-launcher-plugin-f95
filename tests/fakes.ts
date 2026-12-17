@@ -1,6 +1,6 @@
 import { HttpClient, type HttpTransport } from '@light-launcher/plugin-sdk/helpers';
 import type { HttpRequestParams, HttpRequestResult } from '@light-launcher/plugin-sdk/types';
-import type { BrowserAssist, BrowserCapture } from '../src/browser-assist';
+import type { AssistCookie, BrowserAssist, BrowserCapture } from '../src/browser-assist';
 import type { HostServices, SitemapRow } from '../src/host';
 import { settingsFrom } from '../src/settings';
 
@@ -32,6 +32,8 @@ export interface FakeServices {
   logs: string[];
   /** the URLs sent to browser assist */
   browserCalls: string[];
+  /** the cookies sent with each browser assist call, in call order */
+  browserCookies: AssistCookie[][];
   /** the credential the plugin last stored, or the initial one */
   credential: () => string | null;
   /** the raw pages the plugin asked to dump */
@@ -62,9 +64,11 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
   };
 
   const browserCalls: string[] = [];
+  const browserCookies: AssistCookie[][] = [];
   const browser: BrowserAssist = {
-    capture: async (url) => {
+    capture: async (url, captureOptions) => {
       browserCalls.push(url);
+      browserCookies.push(captureOptions?.cookies ?? []);
       return options.capture?.(url) ?? { capturedUrl: null };
     },
     close: async () => {},
@@ -106,5 +110,5 @@ export function fakeServices(options: FakeServicesOptions = {}): FakeServices {
     },
   };
 
-  return { services, calls, logs, dumps, browserCalls, credential: () => credential };
+  return { services, calls, logs, dumps, browserCalls, browserCookies, credential: () => credential };
 }

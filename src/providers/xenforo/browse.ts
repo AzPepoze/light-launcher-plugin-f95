@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type {
   BrowseOrder, BrowseParams, FilterOption, FilterValue, GameDTO,
 } from '@light-launcher/plugin-sdk/types';
-import { ErrorCode, RpcFailure } from '@light-launcher/plugin-sdk/types';
+import { SourceError } from '@light-launcher/plugin-sdk/types';
 import type { SitemapRow } from '../../host';
 import { engineFromText, parseVersion } from './parse';
 import { threadIdFromUrl, type XenForoProfile } from './profile';
@@ -84,7 +84,7 @@ export function decodeBrowseCursor(plan: BrowsePlan, cursor: string): BrowseCurs
     }
     return { page: raw.p as number, offset: raw.o as number };
   } catch {
-    throw new RpcFailure(ErrorCode.InvalidCursor, 'invalid_cursor');
+    throw new SourceError({ reason: 'invalid_cursor', message: 'invalid_cursor' });
   }
 }
 

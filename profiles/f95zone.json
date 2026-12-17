@@ -6,6 +6,8 @@
   "auth": {
     "checkPath": "/account",
     "loginPath": "/login",
+    "loginWall": "Log in or register to see",
+    "rememberCookie": "xf_user",
     "userSelector": [
       ".p-navgroup--member .p-navgroup-link--user .p-navgroup-linkText",
       ".p-navgroup--member .p-navgroup-link--user",

@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { ErrorCode, type GameRef } from '@light-launcher/plugin-sdk/types';
 import { isNewer, platformOf, platformsIn } from '@light-launcher/plugin-sdk/helpers';
 import {
-  extractFileCandidates, parseAccountName, parseListing,
+  extractFileCandidates, hidesLinksFromGuests, normalizeCookie, parseAccountName, parseListing,
   parseProfile, parseThread, parseThreadMeta, parseVersion,
 } from '../src/providers/xenforo';
 import { normalizeEngine } from '../src/providers/xenforo/parse';
@@ -136,6 +136,82 @@ describe('parseThread', () => {
     expect(parseVersion('[v1.2.3]', '', profile)).toBe('1.2.3');
     expect(parseVersion('No marker', 'Version: 0.9', profile)).toBe('0.9');
     expect(parseVersion('nothing here', 'nothing', profile)).toBeNull();
+  });
+});
+
+describe('login wall', () => {
+  const wallPage = (body: string): string =>
+    `<html><body><article class="message"><div class="message-body"><div class="bbWrapper">${body}</div></div></article></body></html>`;
+
+  test('hidesLinksFromGuests is true when the first post shows the wall text', () => {
+    const html = wallPage('Log in or register to see attachments');
+    expect(hidesLinksFromGuests(html, profile)).toBe(true);
+  });
+
+  test('hidesLinksFromGuests is false when the wall text is absent', () => {
+    const html = wallPage('<a href="https://pixeldrain.com/u/abc">Download</a>');
+    expect(hidesLinksFromGuests(html, profile)).toBe(false);
+  });
+
+  test('listFiles rejects with AuthRequired and does not cache the empty result', async () => {
+    const { provider } = makeProvider(() => ({ text: wallPage('Log in or register to see links') }));
+    const game = gameRef({ sourceId: 'login-wall-test' });
+    const expected = {
+      code: ErrorCode.AuthRequired,
+      message: 'Sign in to see the download links.',
+      data: { reason: 'auth_required', hint: `${profile.label} hides download links from guests.`, action: 'openAccount' },
+    };
+    await expect(provider.resolveFiles(game)).rejects.toMatchObject(expected);
+    await expect(provider.resolveFiles(game)).rejects.toMatchObject(expected);
+  });
+});
+
+describe('guest description', () => {
+  const wallPage = (body: string): string =>
+    `<html><body><article class="message"><div class="message-body"><div class="bbWrapper">${body}</div></div></article></body></html>`;
+
+  test('parseThread drops the login line and keeps the overview', () => {
+    const html = wallPage('<p>Overview text for the game.</p><b>Log in or register to see links</b>');
+    const dto = parseThread(html, profile, threadUrl);
+    expect(dto.descriptionHtml).toContain('Overview text for the game.');
+    expect(dto.descriptionHtml).not.toContain('Log in or register');
+  });
+
+  test('the fixture description has no login line', () => {
+    const dto = parseThread(threadHtml, profile, threadUrl);
+    expect(dto.descriptionHtml ?? '').not.toContain(profile.auth.loginWall);
+  });
+});
+
+describe('HTTP status errors', () => {
+  const cases: Array<[number, string]> = [
+    [403, 'auth_required'],
+    [401, 'auth_required'],
+    [404, 'not_found'],
+    [429, 'rate_limited'],
+    [500, 'remote_error'],
+  ];
+
+  for (const [status, reason] of cases) {
+    test(`HTTP ${status} answers with reason ${reason}`, async () => {
+      const { provider } = makeProvider(() => ({ status, text: '' }));
+      const ref = { kind: 'game' as const, id: '12345', url: threadUrl };
+      await expect(provider.fetchGame(ref)).rejects.toMatchObject({ data: { reason } });
+    });
+  }
+});
+
+describe('normalizeCookie', () => {
+  test('a bare value gets the remember-me cookie name', () => {
+    expect(normalizeCookie('abc', profile.auth.rememberCookie)).toBe('xf_user=abc');
+  });
+
+  test('a Cookie header line keeps only the cookie pairs', () => {
+    expect(normalizeCookie('Cookie: a=1', profile.auth.rememberCookie)).toBe('a=1');
+  });
+
+  test('an empty value stays empty', () => {
+    expect(normalizeCookie('', profile.auth.rememberCookie)).toBe('');
   });
 });
 
@@ -369,12 +445,13 @@ describe('provider wiring', () => {
     const anonymous = makeProvider(() => ({})).provider;
     await expect(anonymous.prepareDownload(attachment, gameRef(), {})).rejects.toMatchObject({
       code: ErrorCode.AuthRequired,
-      message: expect.stringContaining('needs a sign-in cookie'),
+      message: 'Sign in to download this file.',
     });
   });
 
   test('prepareDownload returns the file name, size and headers the browser captured', async () => {
     const fake = fakeServices({
+      credential: 'xf_user=abc',
       capture: () => ({
         capturedUrl: 'https://pixeldrain.com/u/abc',
         filename: 'game.zip',
@@ -388,12 +465,44 @@ describe('provider wiring', () => {
     const prepared = await provider.prepareDownload(redirect, gameRef(), {});
     expect(prepared).toEqual({
       url: 'https://pixeldrain.com/u/abc',
-      headers: { Cookie: 'session=abc' },
+      headers: { Cookie: 'session=abc', Referer: 'https://pixeldrain.com/' },
       filename: 'game.zip',
       size: 42,
       root: 'downloads',
       subfolder: 'My Game',
     });
+  });
+
+  test('a captured pixeldrain download keeps its own Cookie, Referer and User-Agent', async () => {
+    const captured = {
+      Cookie: 'pd_session=xyz',
+      Referer: 'https://pixeldrain.com/u/abc',
+      'User-Agent': 'BrowserUA/1.0',
+    };
+    const fake = fakeServices({
+      credential: 'xf_user=abc',
+      capture: () => ({ capturedUrl: 'https://pixeldrain.com/api/file/abc?download', headers: captured }),
+    });
+    const provider = createF95Provider(fake.services, { profile });
+    const redirect = { ...extractFileCandidates(threadHtml, profile, threadUrl)[0], url: 'https://f95zone.to/dl/1/' };
+
+    const prepared = await provider.prepareDownload(redirect, gameRef(), {});
+    expect(prepared.headers).toEqual(captured);
+  });
+
+  test('a non-captured non-forum file never gets the saved F95 cookie', async () => {
+    const fake = fakeServices({ credential: 'xf_user=abc' });
+    const provider = createF95Provider(fake.services, { profile });
+    const other = {
+      ...extractFileCandidates(threadHtml, profile, threadUrl)[0],
+      url: 'https://files.example.net/game.zip',
+      kind: 'attachment' as const,
+      requiresAuth: true,
+    };
+
+    const prepared = await provider.prepareDownload(other, gameRef(), {});
+    expect(prepared.headers.Cookie).toBeUndefined();
+    expect(prepared.url).toBe('https://files.example.net/game.zip');
   });
 
   test('checkUpdate compares versions and edit times', async () => {

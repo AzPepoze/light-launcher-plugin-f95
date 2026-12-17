@@ -4,7 +4,7 @@ import type { FileCandidate, GameRef } from '@light-launcher/plugin-sdk/types';
 import { ErrorCode, RpcFailure } from '@light-launcher/plugin-sdk/types';
 import { deriveKeys } from '../src/downloads/mega';
 import { createF95Provider } from '../src/providers/f95';
-import { parseProfile, type PrepareDownloadWithDecrypt } from '../src/providers/xenforo';
+import { cookiesForAssist, parseProfile, type PrepareDownloadWithDecrypt } from '../src/providers/xenforo';
 import profileJson from '../profiles/f95zone.json';
 import { settingsFrom } from '../src/settings';
 import { fakeServices, type Responder } from './fakes';
@@ -94,7 +94,7 @@ describe('prepareDownload with file-host resolvers', () => {
     expect(fake.browserCalls).toEqual([mediafire]);
     expect(prepared).toEqual({
       url: 'https://cdn.mediafire.com/game.zip',
-      headers: { Cookie: 'download=1' },
+      headers: { Cookie: 'download=1', Referer: 'https://www.mediafire.com/' },
       filename: 'game.zip',
       size: 99,
       root: 'downloads',
@@ -276,20 +276,52 @@ describe('prepareDownload browser assist', () => {
     kind: 'mirror',
     requiresAuth: true,
   });
+  const SIGNED_IN = 'xf_user=abc; xf_session=def';
+
+  test('a /dl/ link without a saved login asks to sign in and opens no window', async () => {
+    const fake = fakeServices();
+    const provider = createF95Provider(fake.services, { profile });
+
+    await expect(provider.prepareDownload(redirect, game, {})).rejects.toMatchObject({
+      message: 'Sign in to download this file.',
+      data: { reason: 'auth_required', action: 'openAccount' },
+    });
+    expect(fake.browserCalls).toEqual([]);
+  });
+
+  test('a /dl/ link with a saved login opens the window with the forum cookies', async () => {
+    const fake = fakeServices({ credential: SIGNED_IN, capture: () => ({ capturedUrl: 'https://cdn.example/game.zip' }) });
+    const provider = createF95Provider(fake.services, { profile });
+
+    await provider.prepareDownload(redirect, game, {});
+    expect(fake.browserCalls).toEqual([redirect.url]);
+    expect(fake.browserCookies).toEqual([[
+      { name: 'xf_user', value: 'abc', domain: 'f95zone.to', path: '/' },
+      { name: 'xf_session', value: 'def', domain: 'f95zone.to', path: '/' },
+    ]]);
+    expect(fake.logs).toContain('info dl link: opening the browser');
+  });
+
+  test('cookiesForAssist keeps named pairs and skips malformed ones', () => {
+    expect(cookiesForAssist('xf_user=a=b; ; novalue; =orphan; xf_session=', 'https://f95zone.to/')).toEqual([
+      { name: 'xf_user', value: 'a=b', domain: 'f95zone.to', path: '/' },
+    ]);
+  });
 
   test('refuses to open a window when browser assist is off', async () => {
-    const fake = fakeServices();
+    const fake = fakeServices({ credential: SIGNED_IN });
     const provider = createF95Provider(fake.services, {
       profile,
       getSettings: async () => settingsFrom({ browserAssistEnabled: false }),
     });
 
-    await expect(provider.prepareDownload(redirect, game, {})).rejects.toThrow('turned off in the plugin settings');
+    await expect(provider.prepareDownload(redirect, game, {})).rejects.toMatchObject({ message: 'Browser assist is turned off.', data: { reason: 'permission_denied', action: 'openSettings' } });
     expect(fake.browserCalls).toEqual([]);
   });
 
   test('a closed window has a clear error', async () => {
     const fake = fakeServices({
+      credential: SIGNED_IN,
       capture: () => {
         throw new RpcFailure(ErrorCode.Canceled, 'the browser window was closed');
       },
@@ -298,11 +330,12 @@ describe('prepareDownload browser assist', () => {
 
     const failure = provider.prepareDownload(redirect, game, {});
     await expect(failure).rejects.toThrow('browser window was closed before a download link was captured');
-    await expect(failure).rejects.toMatchObject({ code: ErrorCode.Canceled });
+    await expect(failure).rejects.toMatchObject({ code: ErrorCode.Canceled, data: { reason: 'canceled' } });
   });
 
   test('a timeout has a clear error', async () => {
     const fake = fakeServices({
+      credential: SIGNED_IN,
       capture: () => {
         throw new RpcFailure(ErrorCode.Timeout, 'browser.assist timed out');
       },
@@ -311,20 +344,20 @@ describe('prepareDownload browser assist', () => {
 
     const failure = provider.prepareDownload(redirect, game, {});
     await expect(failure).rejects.toThrow('browser assist timed out before a download link was captured');
-    await expect(failure).rejects.toMatchObject({ code: ErrorCode.Timeout });
+    await expect(failure).rejects.toMatchObject({ code: ErrorCode.Timeout, data: { reason: 'timeout', action: 'retry' } });
   });
 
   test('nothing captured has a clear error', async () => {
-    const fake = fakeServices({ capture: () => ({ capturedUrl: null }) });
+    const fake = fakeServices({ credential: SIGNED_IN, capture: () => ({ capturedUrl: null }) });
     const provider = createF95Provider(fake.services, { profile });
 
     const failure = provider.prepareDownload(redirect, game, {});
     await expect(failure).rejects.toThrow('no download link was captured');
-    await expect(failure).rejects.toMatchObject({ code: ErrorCode.InternalError });
+    await expect(failure).rejects.toMatchObject({ code: ErrorCode.InternalError, data: { reason: 'internal', action: 'retry' } });
   });
 
   test('uses the download settings on the assist path too', async () => {
-    const fake = fakeServices({ capture: () => ({ capturedUrl: 'https://cdn.example/game.zip' }) });
+    const fake = fakeServices({ credential: SIGNED_IN, capture: () => ({ capturedUrl: 'https://cdn.example/game.zip' }) });
     const provider = createF95Provider(fake.services, {
       profile,
       getSettings: async () => settingsFrom({

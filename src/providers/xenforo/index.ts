@@ -3,11 +3,12 @@ import type {
   AuthState, BrowseParams, BrowseResult, FileCandidate, GameDTO, GameRef, ListFiltersParams,
   ListFiltersResult, ProviderCapabilities, Ref, UpdateInfo,
 } from '@light-launcher/plugin-sdk/types';
-import { isNewer } from '@light-launcher/plugin-sdk/helpers';
+import { cookiePairs, isNewer, problemForStatus } from '@light-launcher/plugin-sdk/helpers';
 import type { CallHooks, SourceProvider } from '@light-launcher/plugin-sdk/runtime';
-import { ErrorCode, RpcFailure, type PrepareDownloadResult } from '@light-launcher/plugin-sdk/types';
+import { ErrorCode, RpcFailure, SourceError, type PrepareDownloadResult } from '@light-launcher/plugin-sdk/types';
 import { downloadHints } from '@light-launcher/plugin-sdk';
-import { withBrowserHeaders } from '../../downloads/hosts';
+import type { AssistCookie } from '../../browser-assist';
+import { capturedHeaders, isForumUrl, withBrowserHeaders } from '../../downloads/hosts';
 import { megaDecryptField, type MegaDecryptField } from '../../downloads/mega';
 import { applyFilePreferences, type FilePreferences } from '../../downloads/preferences';
 import { findResolver, resolveDownload } from '../../downloads/resolve';
@@ -15,7 +16,8 @@ import type { HostServices } from '../../host';
 import { settingsFrom, type PluginSettings } from '../../settings';
 import type { XenForoProfile } from './profile';
 import {
-  extractFileCandidates, isDownloadRedirect, parseAccountName, parseListing, parseThread, parseThreadMeta,
+  extractFileCandidates, hidesLinksFromGuests, isDownloadRedirect, parseAccountName, parseListing, parseThread,
+  parseThreadMeta,
 } from './parse';
 import {
   decodeBrowseCursor, encodeBrowseCursor, engineFilterOptions, filterIndexRows, indexGames,
@@ -58,6 +60,8 @@ function cacheKey(id: string, editedAt: string | null): string {
 }
 
 function remember(id: string, editedAt: string | null, files: FileCandidate[]): void {
+  // an empty list may be a guest login wall, so listFiles must re-read the page to explain it
+  if (files.length === 0) return;
   const key = cacheKey(id, editedAt);
   parsedCache.delete(key);
   parsedCache.set(key, files);
@@ -87,13 +91,21 @@ function refusedMessage(status: number, url: string): string {
   return `HTTP ${status} for ${url}`;
 }
 
-function normalizeCookie(input: string): string {
-  return input
+export function normalizeCookie(input: string, rememberCookie?: string): string {
+  const header = input
     .trim()
     .replace(/^cookie\s*:\s*/i, '')
     .replace(/[\r\n]+/g, '; ')
     .replace(/;\s*;/g, ';')
     .trim();
+  const isBareValue = header !== '' && !header.includes('=');
+  // The Storage tab gives only the remember-me cookie's value, without its name.
+  return isBareValue && rememberCookie ? `${rememberCookie}=${header}` : header;
+}
+
+export function cookiesForAssist(cookie: string, baseUrl: string): AssistCookie[] {
+  const domain = new URL(baseUrl).hostname;
+  return cookiePairs(cookie).map((pair) => ({ ...pair, domain, path: '/' }));
 }
 
 export function createXenForoProvider(
@@ -123,7 +135,7 @@ export function createXenForoProvider(
   /** The saved cookie, normalized, or null when not signed in. */
   async function savedCookie(): Promise<string | null> {
     const stored = await services.credential.get();
-    return stored?.trim() ? normalizeCookie(stored) : null;
+    return stored?.trim() ? normalizeCookie(stored, profile.auth.rememberCookie) : null;
   }
 
   async function cookieHeaders(): Promise<Record<string, string>> {
@@ -187,7 +199,7 @@ export function createXenForoProvider(
 
   /** Validates the cookie, then saves it through the host's secret store. */
   async function setCredential(value: string): Promise<AuthState> {
-    const normalized = normalizeCookie(value);
+    const normalized = normalizeCookie(value, profile.auth.rememberCookie);
     if (!normalized) return { status: 'unconfigured', checkedAt: now() };
     const state = await inspectAccount(normalized);
     if (state.status === 'ok') await services.credential.set(normalized);
@@ -230,7 +242,7 @@ export function createXenForoProvider(
       // no parsed copy was retained, so ask for the body without validators
       res = await services.http.request(ref.url, { headers: await cookieHeaders() });
     }
-    if (res.status >= 400) throw new Error(`${sourceId}: HTTP ${res.status} for ${ref.url}`);
+    if (res.status >= 400) throw problemForStatus(res.status, label);
     const dto = parseThreadPage(res.text, ref.url, ref.id);
     // reuse this parse for the following resolveFiles() call
     remember(await memoryId(dto.sourceId), dto.updatedAt ?? null, extractFileCandidates(res.text, profile, dto.url));
@@ -335,7 +347,7 @@ export function createXenForoProvider(
       // the http cache only stores validators, so revalidate without a cache key
       res = await services.http.request(game.url, { headers: await cookieHeaders() });
     }
-    if (res.status >= 400) throw new Error(`${sourceId}: ${refusedMessage(res.status, game.url)}`);
+    if (res.status >= 400) throw problemForStatus(res.status, label);
     return res.text;
   }
 
@@ -353,42 +365,79 @@ export function createXenForoProvider(
     const html = await threadHtml(game);
     const meta = parseThreadMeta(html, profile);
     const files = extractFileCandidates(html, profile, game.url);
+    if (files.length === 0 && hidesLinksFromGuests(html, profile)) {
+      throw new SourceError({
+        reason: 'auth_required',
+        message: 'Sign in to see the download links.',
+        hint: `${label} hides download links from guests.`,
+        action: 'openAccount',
+      });
+    }
     remember(id, meta.editedAt, files);
     if (meta.editedAt !== game.updatedAt) remember(id, game.updatedAt ?? null, files);
     return files;
   }
 
-  /** A failed browser assist gets a code and a plain message the launcher can show. */
-  function browserError(err: unknown): RpcFailure {
+  function browserOffProblem(): SourceError {
+    return new SourceError({
+      reason: 'permission_denied',
+      message: 'Browser assist is turned off.',
+      hint: 'Turn it on in the plugin settings to capture this download.',
+      action: 'openSettings',
+    });
+  }
+
+  function isBrowserOff(message: string): boolean {
+    return /turn(?:ed)? off/i.test(message);
+  }
+
+  function isPermissionError(err: unknown, message: string): boolean {
+    return (err instanceof RpcFailure && err.code === ErrorCode.PermissionDenied) || /permission/i.test(message);
+  }
+
+  function isCanceledError(err: unknown, message: string): boolean {
+    return /clos/i.test(message) || (err instanceof RpcFailure && err.code === ErrorCode.Canceled);
+  }
+
+  function isTimeoutError(err: unknown, message: string): boolean {
+    return (err instanceof RpcFailure && err.code === ErrorCode.Timeout) || /tim(?:e|ed)?\s*out/i.test(message);
+  }
+
+  function signInProblem(): SourceError {
+    return new SourceError({
+      reason: 'auth_required',
+      message: 'Sign in to download this file.',
+      action: 'openAccount',
+    });
+  }
+
+  function browserError(err: unknown): SourceError {
     const message = err instanceof Error ? err.message : String(err);
-    if (/turn(?:ed)? off/i.test(message)) {
-      return new RpcFailure(
-        ErrorCode.PermissionDenied,
-        `${label}: browser assist is turned off in the plugin settings.`,
-      );
+    if (isBrowserOff(message)) return browserOffProblem();
+    if (isPermissionError(err, message)) {
+      return new SourceError({
+        reason: 'permission_denied',
+        message: `${label}: the launcher did not allow a browser window for this download.`,
+      });
     }
-    if ((err instanceof RpcFailure && err.code === ErrorCode.PermissionDenied) || /permission/i.test(message)) {
-      return new RpcFailure(
-        ErrorCode.PermissionDenied,
-        `${label}: the launcher did not allow a browser window for this download.`,
-      );
+    if (isCanceledError(err, message)) {
+      return new SourceError({
+        reason: 'canceled',
+        message: `${label}: the browser window was closed before a download link was captured.`,
+      });
     }
-    if (/clos/i.test(message)) {
-      return new RpcFailure(
-        ErrorCode.Canceled,
-        `${label}: the browser window was closed before a download link was captured.`,
-      );
+    if (isTimeoutError(err, message)) {
+      return new SourceError({
+        reason: 'timeout',
+        message: `${label}: browser assist timed out before a download link was captured.`,
+        action: 'retry',
+      });
     }
-    if ((err instanceof RpcFailure && err.code === ErrorCode.Timeout) || /tim(?:e|ed)?\s*out/i.test(message)) {
-      return new RpcFailure(
-        ErrorCode.Timeout,
-        `${label}: browser assist timed out before a download link was captured.`,
-      );
-    }
-    if (err instanceof RpcFailure && err.code === ErrorCode.Canceled) {
-      return new RpcFailure(ErrorCode.Canceled, `${label}: browser assist was closed or canceled before a download link was captured.`);
-    }
-    return new RpcFailure(ErrorCode.InternalError, `${label}: browser assist failed: ${message}`);
+    return new SourceError({
+      reason: 'internal',
+      message: `${label}: browser assist failed: ${message}`,
+      action: 'retry',
+    });
   }
 
   /** Opens the embedded browser and waits for the user to finish the page's download step. */
@@ -397,17 +446,14 @@ export function createXenForoProvider(
     game: GameRef,
     hooks: CallHooks,
     settings: PluginSettings,
+    cookies: AssistCookie[] = [],
   ): Promise<PrepareDownloadResult> {
-    if (!settings.browserAssistEnabled) {
-      throw new RpcFailure(
-        ErrorCode.PermissionDenied,
-        `${label}: browser assist is turned off in the plugin settings, so the download link cannot be captured.`,
-      );
-    }
+    if (!settings.browserAssistEnabled) throw browserOffProblem();
     hooks.progress?.({ message: 'Use the browser window to finish the download; the launcher will catch the file.' });
     let captured;
     try {
       captured = await services.browser.capture(file.url, {
+        cookies,
         signal: hooks.signal,
         onWaiting: (message) => hooks.progress?.({ message }),
         onProgress: (percent, message) => hooks.progress?.({ done: percent, total: 100, message }),
@@ -416,18 +462,32 @@ export function createXenForoProvider(
       throw browserError(err);
     }
     if (!captured.capturedUrl) {
-      throw new RpcFailure(
-        ErrorCode.InternalError,
-        `${label}: no download link was captured. Use the browser window to finish the download and try again.`,
-      );
+      throw new SourceError({
+        reason: 'internal',
+        message: `${label}: no download link was captured. Use the browser window to finish the download and try again.`,
+        action: 'retry',
+      });
     }
     return {
       url: captured.capturedUrl,
-      headers: captured.headers ?? {},
+      headers: capturedHeaders(captured.capturedUrl, captured.headers ?? {}),
       filename: captured.filename ?? undefined,
       size: captured.size ?? undefined,
       ...downloadHints(settings, game),
     };
+  }
+
+  // A /dl/ link only works signed in, so the saved login goes into the assist window.
+  async function prepareRedirectLink(
+    file: FileCandidate,
+    game: GameRef,
+    hooks: CallHooks,
+    settings: PluginSettings,
+  ): Promise<PrepareDownloadResult> {
+    const cookie = await savedCookie();
+    if (!cookie) throw signInProblem();
+    services.log('info', 'dl link: opening the browser');
+    return captureRedirect(file, game, hooks, settings, cookiesForAssist(cookie, base));
   }
 
   async function prepareDownload(
@@ -437,7 +497,7 @@ export function createXenForoProvider(
   ): Promise<PrepareDownloadWithDecrypt> {
     const settings = await currentSettings();
     const hints = downloadHints(settings, game);
-    if (isDownloadRedirect(file.url)) return captureRedirect(file, game, hooks, settings);
+    if (isDownloadRedirect(file.url)) return prepareRedirectLink(file, game, hooks, settings);
 
     if (findResolver(file.url)) {
       const credentials = withBrowserHeaders(file.url, file.headers ?? {});
@@ -446,10 +506,11 @@ export function createXenForoProvider(
         resolved = await resolveDownload(file.url, { headers: credentials, http: services.http });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        throw new RpcFailure(
-          ErrorCode.RemoteError,
-          `${label}: could not resolve the ${file.host ?? 'file host'} link: ${message}`,
-        );
+        throw new SourceError({
+          reason: 'remote_error',
+          message: `${label}: could not resolve the ${file.host ?? 'file host'} link: ${message}`,
+          action: 'retry',
+        });
       }
       if (resolved.needsHuman) return captureRedirect(file, game, hooks, settings);
       const prepared = {
@@ -468,13 +529,13 @@ export function createXenForoProvider(
 
     if (file.requiresAuth) {
       const cookie = await savedCookie();
-      if (!cookie) {
-        throw new RpcFailure(ErrorCode.AuthRequired, `${label} needs a sign-in cookie for this download. Add it in the source settings.`);
-      }
+      if (!cookie) throw signInProblem();
+      // the saved F95 login is never sent to another host
+      const cookieHeader: Record<string, string> = isForumUrl(file.url) ? { Cookie: cookie } : {};
       return {
         url: file.url,
         headers: {
-          Cookie: cookie,
+          ...cookieHeader,
           Referer: game.url,
           ...(options.userAgent ? { 'User-Agent': settings.userAgent } : {}),
         },
@@ -504,7 +565,7 @@ export function createXenForoProvider(
   async function fetchUpdate(game: GameRef): Promise<UpdateInfo | null> {
     const res = await services.http.request(game.url, { cacheKey: game.url, headers: await cookieHeaders() });
     if (res.notModified) return null;
-    if (res.status >= 400) throw new Error(`${sourceId}: ${refusedMessage(res.status, game.url)}`);
+    if (res.status >= 400) throw problemForStatus(res.status, label);
     const fresh = parseThreadPage(res.text, game.url, game.sourceId);
     const meta = parseThreadMeta(res.text, profile);
     const versionNewer = isNewer(fresh.version ?? null, game.version);

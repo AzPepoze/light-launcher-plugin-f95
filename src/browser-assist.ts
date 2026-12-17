@@ -9,8 +9,18 @@ export interface BrowserCapture {
   headers?: Record<string, string>;
 }
 
+/** A login cookie for the assist window. Same shape as the SDK's browser.assist cookies. */
+export interface AssistCookie {
+  name: string;
+  value: string;
+  /** bare host, such as "f95zone.to" */
+  domain: string;
+  path?: string;
+}
+
 export interface BrowserCaptureOptions {
   signal?: AbortSignal;
+  cookies?: AssistCookie[];
   onWaiting?: (message: string) => void;
   onProgress?: (percent: number, message?: string) => void;
 }
@@ -58,7 +68,12 @@ class HostBrowserAssist implements BrowserAssist {
     const token = randomUUID();
     const unsubscribe = this.events.subscribe(token, options);
     try {
-      const params = { url, timeoutMs: HOST_TIMEOUT_MS, token };
+      const params = {
+        url,
+        timeoutMs: HOST_TIMEOUT_MS,
+        token,
+        ...(options.cookies ? { cookies: options.cookies } : {}),
+      };
       const result = await this.host.browser.assist(params, { signal: options.signal });
       return {
         capturedUrl: result.capturedUrl,
