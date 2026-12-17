@@ -24,3 +24,7 @@ const RESOLVERS: readonly FileHostResolver[] = [
 export function findResolver(url: string): FileHostResolver | null {
   return RESOLVERS.find((resolver) => resolver.matches(url)) ?? null;
 }
+
+export function canResolve(host: string): boolean {
+  return RESOLVERS.some((resolver) => resolver.matchesHost(host) || resolver.matchesStem(host));
+}

@@ -6,7 +6,7 @@ import {
   extractFileCandidates, hidesLinksFromGuests, normalizeCookie, parseAccountName, parseListing,
   parseProfile, parseThread, parseThreadMeta, parseVersion,
 } from '../src/providers/xenforo';
-import { normalizeEngine } from '../src/providers/xenforo/parse';
+import { downloadGroup, normalizeEngine } from '../src/providers/xenforo/parse';
 import { createF95Provider } from '../src/providers/f95';
 import profileJson from '../profiles/f95zone.json';
 import { fakeServices, type Responder } from './fakes';
@@ -230,6 +230,21 @@ describe('extractFileCandidates', () => {
     expect(byUrl('https://example.com/about')).toBeUndefined();
   });
 
+  test('marks candidates a host resolver can fetch', () => {
+    expect(byUrl('https://pixeldrain.com/u/AbCd1234')?.resolvable).toBe(true);
+    expect(byUrl('https://gofile.io/d/AbCdEf')?.resolvable).toBe(false);
+  });
+
+  test('marks F95 redirect links whose label names a resolvable host', () => {
+    const redirectFiles = extractFileCandidates(
+      fixture('f95-thread-platforms.html'), profile, 'https://f95zone.to/threads/quiet-meadow.100001/',
+    );
+    const resolvableOf = (urlPart: string) => redirectFiles.find((file) => file.url.includes(urlPart))?.resolvable;
+    expect(resolvableOf('k=uncracked-1')).toBe(true);
+    expect(resolvableOf('k=uncracked-2')).toBe(true);
+    expect(resolvableOf('k=win-1')).toBe(false);
+  });
+
   test('flags attachments and reads sizes/platforms', () => {
     const attachment = byUrl('https://attachments.f95zone.to/attachments/777/My_Game_v0.8.1_Win.zip');
     expect(attachment?.kind).toBe('attachment');
@@ -244,6 +259,21 @@ describe('extractFileCandidates', () => {
     const again = extractFileCandidates(threadHtml, profile, threadUrl);
     expect(again.map((file) => file.id)).toEqual(files.map((file) => file.id));
     expect(new Set(files.map((file) => file.id)).size).toBe(files.length);
+  });
+});
+
+describe('downloadGroup', () => {
+  test('takes the text in parentheses, else the heading without platform words', () => {
+    expect(downloadGroup('Win (Uncracked): ', false)).toBe('Uncracked');
+    expect(downloadGroup('Win (v0.6.2.0 Public): ', false)).toBe('v0.6.2.0 Public');
+    expect(downloadGroup('Linux - Uncracked: ', false)).toBe('Uncracked');
+    expect(downloadGroup('Win: ', false)).toBeUndefined();
+    expect(downloadGroup('Windows/Linux: ', false)).toBeUndefined();
+    expect(downloadGroup('', false)).toBeUndefined();
+  });
+
+  test('extras keep their heading as written', () => {
+    expect(downloadGroup('Patches: ', true)).toBe('Patches');
   });
 });
 
@@ -263,19 +293,28 @@ describe('platform sections', () => {
   const count = (platform: string) => platformFiles.filter((file) => file.platform === platform).length;
 
   test('reads every platform group and skips hidden duplicate links', () => {
-    expect(platformFiles.length).toBe(21);
+    expect(platformFiles.length).toBe(25);
     expect({
       windows: count('windows'),
       linux: count('linux'),
       mac: count('mac'),
       android: count('android'),
       unknown: count('unknown'),
-    }).toEqual({ windows: 5, linux: 5, mac: 5, android: 5, unknown: 1 });
+    }).toEqual({ windows: 9, linux: 5, mac: 5, android: 5, unknown: 1 });
     expect(platformFiles.filter((file) => file.label === 'AKIRABOX' && file.platform === 'windows')).toHaveLength(1);
   });
 
   test('patches do not inherit the previous platform', () => {
     expect(platformFiles.find((file) => file.label === 'Brass Patch')?.platform).toBe('unknown');
+  });
+
+  test('keeps the download line label as the group', () => {
+    const groupOf = (urlPart: string) => platformFiles.find((file) => file.url.includes(urlPart))?.group;
+    expect(groupOf('k=uncracked-1')).toBe('Uncracked');
+    expect(groupOf('k=public-1')).toBe('v0.6.2.0 Public');
+    expect(groupOf('k=win-1')).toBeUndefined();
+    expect(groupOf('k=linux-1')).toBeUndefined();
+    expect(groupOf('k=patch-1')).toBe('Patches');
   });
 
   test('understands headings, misspelled labels and combined labels', () => {

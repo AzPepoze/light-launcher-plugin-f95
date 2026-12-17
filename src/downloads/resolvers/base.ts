@@ -20,6 +20,11 @@ export interface ResolvedDownload {
   needsHuman?: boolean;
 }
 
+/** "buzzheavier.com" gives "buzzheavier". */
+function domainStem(domain: string): string {
+  return domain.split('.')[0];
+}
+
 /** One file host. Each supported host has its own subclass. */
 export abstract class FileHostResolver {
   /** Domains this host serves from, e.g. `mediafire.com`. */
@@ -29,8 +34,16 @@ export abstract class FileHostResolver {
   readonly failsOpen: boolean = true;
 
   matches(url: string): boolean {
-    const host = hostOf(url);
+    return this.matchesHost(hostOf(url));
+  }
+
+  matchesHost(host: string): boolean {
     return this.domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  }
+
+  /** A bare host stem such as "buzzheavier", as F95 link labels show it. */
+  matchesStem(stem: string): boolean {
+    return this.domains.some((domain) => stem === domainStem(domain));
   }
 
   /** Returns the direct download, or null to keep the original URL. */

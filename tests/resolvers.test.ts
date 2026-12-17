@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { findResolver } from '../src/downloads/resolvers';
+import { canResolve, findResolver } from '../src/downloads/resolvers';
 import { BuzzHeavierHost } from '../src/downloads/resolvers/buzzheavier';
 import { DataNodesHost } from '../src/downloads/resolvers/datanodes';
 import { KrakenFilesHost } from '../src/downloads/resolvers/krakenfiles';
@@ -27,6 +27,19 @@ describe('file host resolvers', () => {
   test('a look-alike domain gets no resolver', () => {
     expect(findResolver('https://evildatanodes.to/abc123')).toBeNull();
     expect(findResolver('https://mixdrop.co.evil.com/f/abc')).toBeNull();
+  });
+
+  test('canResolve checks a bare host name', () => {
+    expect(canResolve('pixeldrain.com')).toBe(true);
+    expect(canResolve('datanodes.to')).toBe(true);
+    expect(canResolve('vikingfile.com')).toBe(false);
+    expect(canResolve('f95zone.to')).toBe(false);
+  });
+
+  test('canResolve accepts the host stem that F95 link labels use', () => {
+    expect(canResolve('buzzheavier')).toBe(true);
+    expect(canResolve('pixeldrain')).toBe(true);
+    expect(canResolve('vikingfile')).toBe(false);
   });
 
   test('only MEGA fails closed, so its errors reach the user', () => {

@@ -7,6 +7,7 @@ import {
   canonicalThreadUrl, hashId, htmlToLines, isoDateTime, profileBody, profileBodySelector,
   selectFirst, selectorList, threadIdFromUrl, type XenForoProfile,
 } from './profile';
+import { canResolve } from '../../downloads/resolvers';
 
 const WS = /\s+/g;
 
@@ -276,6 +277,8 @@ const IMAGE_LINK = /\/thumb\/|\.(gif|png|jpe?g|webp|bmp)(\?|#|$)/i;
 const DOWNLOAD_REDIRECT = /\/dl\/\d+\//;
 const SIZE_TEXT = /size\s*:\s*([\d.,]+\s*[kmgt]?i?b)/i;
 const OS_LINE = /^\s*OS\s*:\s*/i;
+const LEADING_WORD = /^([^\s/,&+|-]+)/;
+const LEADING_SEPARATORS = /^[\s/,&+|-]+/;
 
 /** headings that start a fresh download block instead of continuing the previous one */
 const BLOCK_RESET = /^(?:downloads?|download links?|mirrors?|links?)\s*:?\s*$/i;
@@ -326,6 +329,7 @@ interface CandidateInfo {
   token: string;
   platform: Platform;
   size: number | null;
+  group?: string;
 }
 
 function candidateInfo(
@@ -378,6 +382,27 @@ function candidateInfo(
   };
 }
 
+/** Text inside the outermost parentheses: "Win (Uncracked)" gives "Uncracked". */
+function parenthesizedText(label: string): string | null {
+  const match = label.match(/\((.*)\)/);
+  return match ? match[1].trim() : null;
+}
+
+/** Drops leading platform words and separators: "Linux - Uncracked" gives "Uncracked". */
+function withoutLeadingPlatforms(text: string): string {
+  const word = text.match(LEADING_WORD)?.[1];
+  if (!word || !platformsIn(word).length) return text.trim();
+  return withoutLeadingPlatforms(text.slice(word.length).replace(LEADING_SEPARATORS, ''));
+}
+
+/** Label of the download line, from its prefix such as "Win (Uncracked):". Extras keep their heading as written. */
+export function downloadGroup(prefix: string, extras: boolean): string | undefined {
+  const label = prefix.split(':')[0].trim();
+  if (extras) return label || undefined;
+  const group = parenthesizedText(label) ?? withoutLeadingPlatforms(label);
+  return group || undefined;
+}
+
 export function extractFileCandidates(html: string, profile: XenForoProfile, url: string): FileCandidate[] {
   const doc = load(html);
   const body = profileBody(doc, profile);
@@ -421,6 +446,7 @@ export function extractFileCandidates(html: string, profile: XenForoProfile, url
     const firstPrefix = plainText(line.slice(0, found[0].index ?? 0));
     const prefixPlatforms = platformsIn(firstPrefix);
     const extras = EXTRAS_SECTION.test(firstPrefix);
+    const group = downloadGroup(firstPrefix, extras);
     let section: Platform | null = null;
     if (prefixPlatforms.length === 1) section = prefixPlatforms[0];
     else if (prefixPlatforms.length > 1) section = combinedPlatform(prefixPlatforms);
@@ -444,6 +470,7 @@ export function extractFileCandidates(html: string, profile: XenForoProfile, url
       const explicit = candidate.explicitPlatform !== 'unknown' ? candidate.explicitPlatform : null;
       const fallback = extras ? null : osFallback;
       candidate.platform = explicit ?? anchorPlatform ?? section ?? fallback ?? 'unknown';
+      candidate.group = group;
       if (candidate.size == null) candidate.size = parseSize(text.match(SIZE_TEXT)?.[1] ?? null);
     }
   }
@@ -463,6 +490,8 @@ export function extractFileCandidates(html: string, profile: XenForoProfile, url
       kind: candidate.kind,
       platform: candidate.platform,
       requiresAuth: candidate.requiresAuth,
+      group: candidate.group,
+      resolvable: canResolve(candidate.host),
     });
   }
   return out;
