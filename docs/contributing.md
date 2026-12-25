@@ -8,19 +8,8 @@ Developer guide for the F95 Zone plugin. For using the plugin, see the [README](
 |---|---|
 | Bun | `1.4.4` (the version CI uses) |
 | Git | Any recent version |
-| SDK repo | [light-launcher-plugin-sdk](https://github.com/AzPepoze/light-launcher-plugin-sdk), cloned next to this repo |
 
-Keep the two repos side by side:
-
-```text
-parent/
-├── light-launcher-plugin-f95/
-└── light-launcher-plugin-sdk/
-```
-
-```sh
-git clone https://github.com/AzPepoze/light-launcher-plugin-sdk.git
-```
+The [SDK](https://github.com/AzPepoze/light-launcher-plugin-sdk) comes from GitHub, at the commit in `bun.lock`.
 
 ## Setup
 
@@ -33,8 +22,18 @@ git clone https://github.com/AzPepoze/light-launcher-plugin-sdk.git
    bun test
    ```
 
-> [!IMPORTANT]
-> `bun install` copies the SDK into `node_modules`. Run it again after the SDK changes.
+To move to the newest SDK commit:
+
+```sh
+bun update @light-launcher/plugin-sdk
+```
+
+To try a local SDK checkout beside this repo:
+
+```sh
+(cd ../light-launcher-plugin-sdk && bun install && bun link)
+bun link @light-launcher/plugin-sdk
+```
 
 ## Commands
 
@@ -143,76 +142,26 @@ To fix a selector without a new build, add an overlay file in the plugin's data 
 
 The plugin reads the overlay at start. A change applies after a restart.
 
-## Release
+## New version
 
-Releases are built by `.github/workflows/release.yml`. It starts when you push a tag that begins with `v`.
+There are no release files. Light Launcher builds the plugin from the default branch.
 
-1. Set the same version in `plugin.json` and `package.json`, for example `1.1.0`.
-2. Commit the bump with a Conventional Commit message:
+1. Set the same new version in `plugin.json` and `package.json`. Light Launcher updates only when the version changes.
+2. Run the checks:
    ```sh
-   git commit -m "chore(release): 1.1.0"
+   bun run validate
+   bun test
    ```
-3. Tag the commit:
+3. Commit the bump:
    ```sh
-   git tag v1.1.0
-   ```
-4. Push the commit and the tag:
-   ```sh
-   git push origin main --tags
+   git commit -m "chore(release): <version>"
    ```
 
 Use [semantic versioning](https://semver.org/). A new setting or capability is a minor bump. A fix is a patch bump.
 
-The workflow stops when the tag (without `v`) does not match the `version` in `plugin.json`.
-
-### What a release contains
-
-| File | Contents |
-|---|---|
-| `f95-<version>.llplugin` | Zip with `plugin.json`, `settings.schema.json`, both programs, `README.md` and `LICENSE` |
-| `SHA256SUMS` | SHA-256 checksum of the `.llplugin` file |
-
-The workflow builds `linux-x64` and `windows-x64` first, then runs `llp pack`. It never publishes a package whose declared files are missing.
-
-Release notes group the Conventional Commit subjects since the previous tag. `feat`, `fix` and `perf` get their own heading. Other subjects go under **Other**.
-
-### Signing
-
-Signing is optional. When the repository secret `PLUGIN_SIGNING_KEY` is set, the workflow signs the package with `llp sign` and adds a `SIGNATURE` file. When it is not set, the release stays unsigned.
-
-To create a key pair:
-
-```sh
-bunx llp keygen --out keys
-```
-
-This writes `keys/private.pem` (keep it secret) and `keys/trusted_keys` (the public key). Store the private key as the `PLUGIN_SIGNING_KEY` secret. The format is an ed25519 private key in PKCS8 PEM form.
-
-Users add the public key to their launcher's trusted keys. See the SDK's [signing.md](https://github.com/AzPepoze/light-launcher-plugin-sdk/blob/main/docs/signing.md) and the launcher's [plugins guide](https://github.com/AzPepoze/light-launcher/blob/main/docs/plugins.md#trusted-keys).
-
-### Check a download
-
-```sh
-sha256sum -c SHA256SUMS
-```
-
-On Windows (PowerShell), compare the hash with the line in `SHA256SUMS`:
-
-```text
-Get-FileHash .\f95-<version>.llplugin -Algorithm SHA256
-```
-
-### Troubleshooting
-
-| Problem | Cause |
-|---|---|
-| The workflow fails before the build | The tag and `plugin.json` versions differ |
-| The pack step fails | A file declared in `plugin.json` was not built |
-| The release job fails to upload | `GITHUB_TOKEN` is read-only. The publish job needs `contents: write` |
-
 ## CI
 
-CI and the release workflow check out the SDK repo next to this repo before `bun install`. The SDK is a local `file:` dependency and is not published yet. Remove that step when the SDK is on a registry.
+CI (`.github/workflows/ci.yml`) installs from the lockfile, then runs the type check, the tests, both builds, the manifest check and a pack test.
 
 ## Fix a selector or add a feature
 

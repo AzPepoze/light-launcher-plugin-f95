@@ -9,20 +9,27 @@ You need [Light Launcher](https://github.com/AzPepoze/light-launcher) first.
 
 ## Install
 
-1. Open the [releases page](https://github.com/AzPepoze/light-launcher-plugin-f95/releases) and download the newest `f95-<version>.llplugin`.
-2. Optional: check the file against `SHA256SUMS` from the same release.
+Light Launcher builds the plugin from this repository. The build needs [Bun](https://bun.sh) and Git. The Arch Linux package of Light Launcher installs both.
+
+1. Run this command:
    ```sh
-   sha256sum -c SHA256SUMS
+   light-launcher plugin install https://github.com/AzPepoze/light-launcher-plugin-f95 --allow-unsigned
    ```
-3. In Light Launcher, open **Plugins** in the sidebar.
-4. Press **Add plugin**, then **Choose files** and pick the `.llplugin` file. You can also drop the file onto the Plugins page.
-5. Read the permissions on the consent screen. Press **Install plugin**.
-6. Open **F95 Zone** in the list and set up the account (see [Sign in](#sign-in)).
+2. In Light Launcher, open **Plugins** in the sidebar.
+3. Open **F95 Zone** in the list and set up the account (see [Sign in](#sign-in)).
+
+**Without the command:** download this repository (**Code**, then **Download ZIP**), unpack it, and drop the folder onto the Plugins page. Read the permissions, tick the box, then press **Build and install**.
 
 > [!IMPORTANT]
-> An unsigned package shows an **Unsigned** badge. Install it only from a source you trust.
+> A plugin built from source shows an **Unsigned** badge. Building runs its code on your computer, so do it only from a source you trust.
 
-**Update:** when a new release is out, the Plugins page shows **Update available**. Press the button and confirm. You can also install the new `.llplugin` the same way. Your settings and sign-in are kept.
+**Update:** run this command. It builds the newest version. Your settings and sign-in are kept.
+
+```sh
+light-launcher plugin update f95 --allow-unsigned
+```
+
+If you installed by dropping the folder, download the repository again and drop the new folder.
 
 ## Sign in
 
@@ -100,7 +107,6 @@ The plugin asks for these permissions:
 
 | Topic | Link |
 |---|---|
-| Downloads and checksums | [Releases](https://github.com/AzPepoze/light-launcher-plugin-f95/releases) |
 | How plugins work in Light Launcher | [Plugins guide](https://github.com/AzPepoze/light-launcher/blob/main/docs/plugins.md) |
-| Build, test and release (contributors) | [docs/contributing.md](docs/contributing.md) |
+| Build and test (contributors) | [docs/contributing.md](docs/contributing.md) |
 | Plugin SDK (for plugin authors) | [light-launcher-plugin-sdk](https://github.com/AzPepoze/light-launcher-plugin-sdk) |
