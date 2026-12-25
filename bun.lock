@@ -5,7 +5,7 @@
     "": {
       "name": "light-launcher-plugin-f95",
       "dependencies": {
-        "@light-launcher/plugin-sdk": "file:../light-launcher-plugin-sdk",
+        "@light-launcher/plugin-sdk": "github:AzPepoze/light-launcher-plugin-sdk",
       },
       "devDependencies": {
         "@types/bun": "^1.4.4",
@@ -15,7 +15,7 @@
     },
   },
   "packages": {
-    "@light-launcher/plugin-sdk": ["@light-launcher/plugin-sdk@file:../light-launcher-plugin-sdk", { "dependencies": { "ajv": "8.20.0", "cheerio": "1.2.0" }, "devDependencies": { "@types/bun": "1.4.4", "typescript": "5.9.3" }, "bin": { "llp": "src/cli/llp.ts" } }],
+    "@light-launcher/plugin-sdk": ["@light-launcher/plugin-sdk@github:AzPepoze/light-launcher-plugin-sdk#6f87695", { "dependencies": { "ajv": "8.20.0", "cheerio": "1.2.0" }, "bin": { "llp": "src/cli/llp.ts" } }, "AzPepoze-light-launcher-plugin-sdk-6f87695", "sha512-D+1Np/h41XEcuZ84/oNcWeOmqSF1zZUJdoDW/e9gCgjzXzEbRISEyFYQPPhqiSmyBQ2arHAQVtPnl1tGLsdozw=="],
 
     "@types/bun": ["@types/bun@1.4.4", "", { "dependencies": { "bun-types": "1.4.4" } }, "sha512-9wkRDXUXK124pEnAutE6n/l18j+i9GC5IAHK8TmX/2nlySETmky0OU6yL5U8pW1AoKh++AN9auDCr647BfurjQ=="],
 

@@ -18,19 +18,9 @@ jobs:
     defaults:
       run:
         shell: bash
-        working-directory: plugin
     steps:
       - name: Check out the plugin
         uses: actions/checkout@v4
-        with:
-          path: plugin
-
-      # The SDK is a file: dependency, so its repo must sit next to the plugin.
-      - name: Check out the SDK
-        uses: actions/checkout@v4
-        with:
-          repository: AzPepoze/light-launcher-plugin-sdk
-          path: light-launcher-plugin-sdk
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -62,5 +52,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: plugin-package
-          path: plugin/dist/*.llplugin
+          path: dist/*.llplugin
           if-no-files-found: error
